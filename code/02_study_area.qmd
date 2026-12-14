@@ -275,69 +275,67 @@ These may or may not be redundant! Check for duplicates when matching up the met
 
 ![](zindex.png)
 
-Now let's check that the protected areas fall within the puget sound boundary.
+```{r}
+# Extract NOAA MPA spatial layers
+noaa_mpa <- pa_data_filtered$NOAA_MPA_Inventory |>
+  keep(~ inherits(.x, "sf")) |>
+  bind_rows()
 
-```{r pa-draft-map}
-# Initialize map
-pa_map <- geo_map
+# Split NOAA MPAs by management agency
+noaa_mpa_groups <- noaa_mpa |>
+  split(noaa_mpa$Mgmt_Agen)
 
-# Rename parent datasets
-pa_data_filtered <- pa_data_filtered |>
-  set_names(c("NOAA_MPA_Inventory", "WA_State_Parks"))
+pa_map_data <- c(
+  pa_data_filtered[names(pa_data_filtered) != "NOAA_MPA_Inventory"],
+  noaa_mpa_groups
+)
 
-# Make a vector of the list names
-pa_datasets <- names(pa_data_filtered)
+names(pa_map_data)
+```
 
-# Assign a unique color to each parent dataset
+```{r}
+str(pa_map_data, max.level = 2)
+```
+
+```{r}
+
+pa_map_data <- pa_map_data |>
+  map(~ if (inherits(.x, "sf")) list(.x) else .x)
+
+pa_groups <- names(pa_map_data)
+
+# Generate unique colors
+pa_colors <- setNames(
+  grDevices::hcl.colors(length(pa_groups), palette = "Dark 3"),
+  pa_groups
+)
+
+# Override specific dataset colors
+pa_colors["WA_State_Parks"] <- "forestgreen"
+
+# Create Leaflet palette
 pa_pal <- colorFactor(
-  palette = "Dark2",
-  domain = pa_datasets
+  palette = unname(pa_colors),
+  domain = pa_groups,
+  levels = pa_groups
+)
+```
+
+```{r}
+pa_map <- add_spatial_layers(
+  geo_map,
+  pa_map_data,
+  pa_pal
 )
 
-# Make colors display near layer toggle
-pa_groups <- setNames(
-  paste0(
-    "<span style='display:inline-block;",
-    "width:12px;height:12px;",
-    "margin-right:6px;",
-    "background-color:", pa_pal(pa_datasets), ";'></span>",
-    pa_datasets
-  ),
-  pa_datasets
-)
-
-# Loop through parent datasets
-for (dataset in pa_datasets) {
-  
-  # Loop through spatial layers within each dataset
-  for (layer in pa_data_filtered[[dataset]]) {
-    
-    # Skip empty layers
-    if (nrow(layer) == 0) next
-    
-    layer <- st_transform(layer, 4326)
-    
-    pa_map <- pa_map |>
-      addPolygons(
-        data = layer,
-        fillColor = pa_pal(dataset),
-        fillOpacity = 0.5,
-        color = pa_pal(dataset),
-        weight = 1,
-        group = pa_groups[[dataset]]
-      )
-  }
-}
-
-# Add dataset toggles and legend
 pa_draftmap <- pa_map |>
   addLayersControl(
     overlayGroups = c(
       geo_groups,
-      unname(pa_groups)
+      pa_groups
     ),
     options = layersControlOptions(collapsed = TRUE)
-  ) 
+  )
 
 pa_draftmap
 ```
@@ -407,24 +405,70 @@ marveg_data <- marveg_inv$localpath |>
   })
 ```
 
-```{r filter-marveg}
-# Filter all marine veg layers to the puget sound
-marveg_data_filtered <- marveg_data |>
-  map_depth(2, ~ .x |>
-              st_transform(st_crs(geo_puget_sound)) |>
-              st_filter(geo_puget_sound)
-  )
+Be selective about which layers we map
+
+```{r}
+marveg_map_data <- list(
+  
+  kelp = marveg_data$marveg_kelp_linear |>
+    keep(~ inherits(.x, "sf")) |>
+    keep(str_detect(
+      names(marveg_data$marveg_kelp_linear),
+      "^linear_extent_most_recent"
+    )),
+  
+  eelgrass = marveg_data$marveg_svmp[
+    str_detect(
+      names(marveg_data$marveg_svmp),
+      "^generalized_eelgrass"
+    )
+  ]
+)
 ```
 
 ```{r add-spatial-layers}
 add_spatial_layers <- function(map, spatial_data, palette) {
+  
   for (dataset in names(spatial_data)) {
-    for (layer in spatial_data[[dataset]]) {
+    
+    layers <- spatial_data[[dataset]]
+    
+    # Wrap standalone sf objects in a list
+    if (inherits(layers, "sf")) {
+      layers <- list(layers)
+    }
+    
+    for (layer in layers) {
+      
+      # Skip non-spatial and empty layers
+      if (!inherits(layer, "sf")) next
       if (nrow(layer) == 0) next
-
+      
       layer <- st_transform(layer, 4326)
+      
+      # Create hover labels based on available attributes
+      if (all(c("Site_Name", "Mgmt_Agen") %in% names(layer))) {
+        
+        hover_label <- paste0(
+          "<strong>", layer$Site_Name, "</strong>",
+          "<br>",
+          "Managing agency: ", layer$Mgmt_Agen
+        ) |>
+          map(htmltools::HTML)
+        
+      } else if ("ParkName" %in% names(layer)) {
+        
+        hover_label <- layer$ParkName
+        
+      } else {
+        
+        hover_label <- NULL
+        
+      }
+      
+      # Continue with existing geometry-specific code
       geometry_types <- unique(as.character(st_geometry_type(layer)))
-
+      
       if (any(grepl("POLYGON", geometry_types))) {
         map <- map |>
           addPolygons(
@@ -433,7 +477,17 @@ add_spatial_layers <- function(map, spatial_data, palette) {
             fillOpacity = 0.6,
             color = palette(dataset),
             weight = 1,
-            group = dataset
+            group = dataset,
+            label = hover_label,
+            highlightOptions = highlightOptions(
+              weight = 3,
+              fillOpacity = 0.8,
+              bringToFront = TRUE
+            ),
+            labelOptions = labelOptions(
+              direction = "auto",
+              textsize = "12px"
+            )
           )
       } else if (any(grepl("LINESTRING", geometry_types))) {
         map <- map |>
@@ -457,19 +511,22 @@ add_spatial_layers <- function(map, spatial_data, palette) {
       }
     }
   }
-
+  
   map
 }
 ```
 
 ```{r marveg-draft-map}
-marveg_datasets <- names(marveg_data_filtered)
-marveg_pal <- colorFactor("Set1", domain = marveg_datasets)
+marveg_datasets <- names(marveg_map_data)
 
-# Add the marine vegetation datasets over geography and protected areas
+marveg_pal <- colorFactor(
+  "Set1",
+  domain = marveg_datasets
+)
+
 marveg_map <- add_spatial_layers(
-  pa_map,
-  marveg_data_filtered,
+  pa_draftmap,
+  marveg_map_data,
   marveg_pal
 )
 
@@ -554,7 +611,7 @@ dnr_pal <- colorFactor("Set2", domain = dnr_datasets)
 
 # Add DNR lands over geography, protected areas, and marine vegetation
 dnr_map <- add_spatial_layers(
-  marveg_map,
+  marveg_draftmap,
   dnr_data_filtered,
   dnr_pal
 )
