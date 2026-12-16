@@ -1,0 +1,143 @@
+---
+title: "conceptual_model"
+format: html
+---
+
+```{r load-libraries}
+if(!requireNamespace("tidyverse", quietly = TRUE)){install.packages("tidyverse")}
+if(!requireNamespace("here", quietly=TRUE)){install.packages("here")}
+if(!requireNamespace("visNetwork", quietly = TRUE)){install.packages("visNetwork")}
+
+
+library(tidyverse)
+library(here)
+library(visNetwork)
+```
+```{r here}
+here::i_am("code/conceptual_model.qmd")
+```
+
+
+# Background
+
+When we ask "How do we protect critical marine vegetation in Puget Sound?", there is a conceptual framework, which is rather complex and messy, that we want to apply to specific sites.
+
+To answer the above question, we may find it helpful to have a flow chart or a checklist of follow-up questions. 
+
+What types of protections does the specific site already have? (layers)
+What level of protections exist? (thickness)
+
+It's helpful for me to think of protections as layers in a shield. The greater the level of a protection, the thicker that layer is. More types of protections add to the shield's layers, making it stronger. The strongest 'shields' have many types of high level protections. 
+
+Who owns the land?
+Who has management authority over the land? *The entities that set the rules about what you can and can't do there. 
+
+How do we compile this information and make it accessible? 
+```{r}
+
+mvis_nodes <- read_csv(here("input", "MVIS_conceptual_model.csv")) |> 
+  janitor::remove_empty(which = "rows") |> 
+  mutate(id = row_number(), .before = 1 )
+```
+
+
+```{r}
+nodes <- tribble(
+  ~id, ~label,                    ~group,     ~level,
+    1, "Shoreline management",    "Program",       1,
+    2, "Water quality program",   "Program",       1,
+    3, "Protected areas",          "Program",       1,
+    4, "Coastal development",     "Driver",        2,
+    5, "Stormwater runoff",       "Driver",        2,
+    6, "Vessel activity",         "Driver",        2,
+    7, "Wastewater discharge",    "Driver",        2,
+    8, "Habitat loss",             "Stressor",      3,
+    9, "Light limitation",         "Stressor",      3,
+   10, "Physical disturbance",    "Stressor",      3,
+   11, "Nutrient enrichment",     "Stressor",      3
+)
+```
+
+```{r}
+edges <- tribble(
+  ~from, ~to,
+      1,   4,
+      1,   5,
+      2,   5,
+      2,   7,
+      3,   4,
+      3,   6,
+      4,   8,
+      4,   9,
+      5,   9,
+      5,  11,
+      6,  10,
+      7,  11
+)
+```
+
+```{r}
+visNetwork(
+  nodes,
+  edges,
+  height = "85vh",
+  width = "100%"
+) |>
+
+  # Node appearance
+  visNodes(
+    shape = "box",
+    margin = 12,
+    font = list(size = 16)
+  ) |>
+
+  # Group colors
+  visGroups(
+    groupname = "Program",
+    color = "#BFD7EA"
+  ) |>
+  visGroups(
+    groupname = "Driver",
+    color = "#F5D99B"
+  ) |>
+  visGroups(
+    groupname = "Stressor",
+    color = "#B7D7B0"
+  ) |>
+
+  # Edge appearance
+  visEdges(
+    arrows = "to",
+    color = list(color = "grey70"),
+    smooth = TRUE
+  ) |>
+
+  # Hierarchical layout
+  visHierarchicalLayout(
+    direction = "LR",
+    levelSeparation = 300,
+    nodeSpacing = 100
+  ) |>
+
+  # Disable force-directed movement
+  visPhysics(enabled = FALSE) |>
+
+  # Interactive options
+  visOptions(
+    highlightNearest = list(
+      enabled = TRUE,
+      degree = 2,
+      algorithm = "hierarchical",
+      hover = FALSE
+    ),
+    nodesIdSelection = FALSE, # FALSE removes select by dropdown
+    selectedBy = NULL # NULL removes select by group dropdown
+  ) |>
+
+  visInteraction(
+    dragNodes = TRUE,
+    zoomView = TRUE,
+    navigationButtons = FALSE
+  ) 
+```
+

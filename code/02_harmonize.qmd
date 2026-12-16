@@ -19,7 +19,7 @@ library(leaflet)
 here::i_am("code/02_harmonize.qmd")
 ```
 
-# Background
+# Background \| Harmonize protected areas
 
 ```{r paths}
 input_path <- here("input")
@@ -28,15 +28,13 @@ pa_path <- here("input", "pa")
 
 - NAD 1983 UTM Zone 10N , EPSG:26910, projected coordinate reference system (CRS) for Puget Sound spatial analysis, with units in meters.
 
-# Harmonize protected areas
-
-Here we are really just making sure the columns across the disparate protected area datasets have the same names. These column names could be referred to as "attributes", or just standardized protected area metadata. To do that we should:
+The goal here is to 'harmonize' the columns across the disparate protected area datasets. We want the information (columns) about each protected area (rows) to be standardized and to have the same names. These column names could be referred to as "attributes", or just standardized protected area metadata. To do that we should:
 
 1.  Check out the data
 2.  Define the attributes of interest to us
 3.  Make one dataframe with all our protected areas and their attributes
 
-## Check out the data
+## 1. Check out the data
 
 ```{r find-spatial-data}
 # look in the input/pa folder for spatial data
@@ -57,7 +55,7 @@ For example... if we need to find `.geojson` files:
 `geojson_paths <- list.files( pa_path, pattern = "\.geojson$", recursive = TRUE, full.names = TRUE, ignore.case = TRUE )`
 :::
 
-The following code chunk creates a nested named list `gdb_data` organized by geodatabase and layer.
+The following code chunk creates a nested named list `pa_data` organized by geodatabase and layer.
 
 ```{r}
 pa_data <- map(pa_paths, function(path) {
@@ -75,7 +73,15 @@ pa_data <- map(pa_paths, function(path) {
 lapply(pa_data, names)
 ```
 
-Now we want to look through the list and find each spatial database and the column names of the spatial data attributes for each.
+::: callout-note
+The spatial databases of protected areas we are pulling in and inspecting are :
+
+\[1\] NOAA_MPA_Inventory
+
+\[2\] Park_Boundaries
+:::
+
+Now we want to look through the list `pa_data` and find the column names of the spatial data attributes for each.
 
 ```{r}
 # Extract attribute names for each spatial layer
@@ -95,7 +101,11 @@ pa_attributes <- attrs |>
 options(knitr.kable.NA = "")
 
 # Display attribute comparison table
-knitr::kable(pa_attributes, booktabs = TRUE)  
+knitr::kable(pa_attributes, booktabs = TRUE)
+```
+
+```{r}
+class(pa_data)
 ```
 
 ```{r}
@@ -106,13 +116,13 @@ head(pa_data[[1]])
 head(pa_data[[2]])
 ```
 
-## Define data dictionary
+## 2. Define attributes of interest
 
 A data dictionary describes the attributes that we ultimately want to capture, independent of what is available in the public datasets.
 
 We are going to use relational tables in this analyses. That means we aren't compiling one huge dataframe, rather we are making smaller tables that all share common column identifiers (`id`, `name`).
 
-The main table will be our protected_areas
+The main relational table will be our `protected_areas` tibble
 
 | Attribute         | Data type | Description                         |
 |-------------------|-----------|-------------------------------------|
@@ -172,7 +182,7 @@ pa_noaa <- noaa |>
 ```
 
 ::: callout-note
-When we filter the NOAA MPA Inventory to WA State, we drop from 979 MPAs in total to 64 in the State of Washington.
+When we filter the NOAA MPA Inventory, we drop from 979 MPAs in the US to 64 in the State of Washington.
 :::
 
 ```{r}
